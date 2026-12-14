@@ -122,14 +122,15 @@ class LinuxDoBrowser:
                 )
         return cookies
 
-    def _verify_login_state(self, context: str) -> bool:
-        """导航至首页并校验登录状态。"""
-        self.page.get(HOME_URL)
-        time.sleep(5)
+    def _verify_login_state(self, context: str, navigate: bool = True) -> bool:
+        """校验登录状态，并输出诊断信息（不泄露敏感凭证）。"""
+        if navigate:
+            self.page.get(HOME_URL)
+            time.sleep(5)
         try:
             user_ele = self.page.ele("@id=current-user", timeout=5)
         except Exception as e:
-            logger.error(f"{context}验证异常: {str(e)}")
+            logger.error(f"{context}验证异常: {str(e)} | title={self.page.title!r} url={self.page.url}")
             return False
 
         if user_ele:
@@ -139,7 +140,9 @@ class LinuxDoBrowser:
             logger.info(f"{context}验证成功 (通过 avatar)")
             return True
 
-        logger.error(f"{context}验证失败 (未找到 current-user)，Cookie 可能已过期或触发验证")
+        logger.error(
+            f"{context}验证失败 (未找到 current-user) | title={self.page.title!r} url={self.page.url}"
+        )
         return False
 
     def login_with_cookies(self, cookie_str: str) -> bool:
@@ -156,9 +159,14 @@ class LinuxDoBrowser:
         for ck in dp_cookies:
             self.session.cookies.set(ck["name"], ck["value"], domain=".linux.do")
 
+        # 先打开首页建立域上下文，再注入 Cookie 并刷新
+        self.page.get(HOME_URL)
+        time.sleep(2)
         self.page.set.cookies(dp_cookies)
-        logger.info("Cookie 设置完成，导航至 linux.do...")
-        return self._verify_login_state("Cookie 登录")
+        logger.info("Cookie 设置完成，刷新 linux.do...")
+        self.page.refresh()
+        time.sleep(5)
+        return self._verify_login_state("Cookie 登录", navigate=False)
 
     def login(self) -> bool:
         if not USERNAME or not PASSWORD:
